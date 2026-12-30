@@ -23,9 +23,9 @@ static PRATT_PARSER: LazyLock<PrattParser<Rule>> = LazyLock::new(|| {
         .op(Op::infix(match_op, Left) | Op::infix(not_match, Left))       // ~ !~
         .op(Op::infix(add, Left) | Op::infix(subtract, Left))             // + -
         .op(Op::infix(multiply, Left) | Op::infix(divide, Left) | Op::infix(modulo, Left))  // * / %
-        .op(Op::infix(power, Right))               // ^ ** (right-associative)
-        // Highest precedence
         .op(Op::prefix(logical_not) | Op::prefix(negate))                 // ! - (unary)
+        // Highest precedence
+        .op(Op::infix(power, Right))               // ^ ** (right-associative)
 });
 
 pub fn parse_program(input: &str) -> Result<Program> {

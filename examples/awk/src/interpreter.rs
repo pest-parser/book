@@ -503,8 +503,10 @@ mod tests {
 
     #[test]
     fn test_prefix_expressions() {
-        let program =
-            crate::parser::parse_program("{ print !0, !!1, -2 * 3, 5 - -2, 1 != 2 }").unwrap();
+        let program = crate::parser::parse_program(
+            "{ print !0, !!1, -2 * 3, 5 - -2, 1 != 2, -2^2, (-2)^2, - -2, -2**2 }",
+        )
+        .unwrap();
         let Statement::Print(args) = &program.rules[0].action[0] else {
             panic!("expected a print statement");
         };
@@ -513,7 +515,15 @@ mod tests {
             .iter()
             .map(|arg| interpreter.eval_expr(arg).unwrap().to_number())
             .collect();
-        assert_eq!(values, [1.0, 1.0, -6.0, 7.0, 1.0]);
+        assert_eq!(values, [1.0, 1.0, -6.0, 7.0, 1.0, -4.0, 4.0, 2.0, -4.0]);
+    }
+
+    #[test]
+    fn test_decrement_is_not_two_signs() {
+        assert!(crate::parser::parse_program("{ print --x }").is_err());
+        assert!(crate::parser::parse_program("{ print 5--2 }").is_err());
+        assert!(crate::parser::parse_program("{ x-- }").is_ok());
+        assert!(crate::parser::parse_program("{ printed-- }").is_ok());
     }
 
     #[test]

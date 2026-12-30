@@ -81,7 +81,9 @@ number = @{ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT*)? }
 string = @{ "\"" ~ (!"\"" ~ ANY)* ~ "\"" }
 
 // Identifiers start with letter or underscore, contain alphanumeric or underscore
-identifier = @{ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
+// Don't let a postfix statement read `print --x` as a decrement of `print`.
+print_keyword = @{ "print" ~ !(ASCII_ALPHANUMERIC | "_") }
+identifier = @{ !print_keyword ~ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
 ```
 
 The `@` modifier makes these rules *atomic*, meaning implicit comments or whitespaces are not processed within them.
@@ -113,8 +115,8 @@ AWK supports a rich set of operators with specific precedence rules:
 ```pest
 // Arithmetic operators
 add = { "+" }
-subtract = { "-" }
-negate = { "-" }
+subtract = @{ !decrement ~ "-" }
+negate = @{ !decrement ~ "-" }
 multiply = { "*" }
 divide = { "/" }
 modulo = { "%" }
@@ -172,7 +174,7 @@ expr = { operand ~ (infix_op ~ operand)* }
 
 // All infix operations that the Pratt parser will handle
 infix_op = _{
-    add | subtract | multiply | divide | modulo | power |
+    add | subtract | power | multiply | divide | modulo |
     eq | ne | le | ge | lt | gt | not_match | match_op |
     logical_and | logical_or
 }
@@ -185,6 +187,14 @@ and atoms directly to the Pratt parser. For example, `5 - -2` produces
 the same, they need distinct rules because the Pratt parser assigns a single
 role to each rule. Likewise, `!!x` produces two `logical_not` pairs before
 the identifier.
+
+The `!decrement` check leaves `--` for a postfix statement like `x--`.
+This subset does not support prefix decrement, so `--x` is an error.
+Use `- -x` for two negations. Power binds more tightly than negation:
+`-2^2` gives `-4`, whereas `(-2)^2` gives `4`.
+
+The example stores input fields as strings. In particular, a field containing
+`0` is a nonempty string here; use `!($1 + 0)` to test its numeric value.
 
 ### Statements and Control Flow
 
@@ -199,7 +209,7 @@ increment_stmt = { (identifier | field_ref) ~ increment }
 decrement_stmt = { (identifier | field_ref) ~ decrement }
 
 // Print statement with optional arguments
-print_stmt = { "print" ~ print_args? }
+print_stmt = { print_keyword ~ print_args? }
 print_args = { expr ~ ("," ~ expr)* }
 
 // Control flow
@@ -389,7 +399,7 @@ pub enum Statement {
         value: Expr,
     },
 
-    // Increment/decrement: x++, --y, $1++
+    // Increment/decrement: x++, y--, $1++
     Increment(AssignTarget),
     Decrement(AssignTarget),
 
@@ -508,17 +518,17 @@ static PRATT_PARSER: LazyLock<PrattParser<Rule>) = LazyLock::new(|| {
         .op(Op::infix(match_op, Left) | Op::infix(not_match, Left))       // ~ !~
         .op(Op::infix(add, Left) | Op::infix(subtract, Left))             // + -
         .op(Op::infix(multiply, Left) | Op::infix(divide, Left) | Op::infix(modulo, Left))  // * / %
-        .op(Op::infix(power, Right))               // ^ ** (right-associative)
-        // Highest precedence
         .op(Op::prefix(logical_not) | Op::prefix(negate))                 // ! - (unary)
+        // Highest precedence
+        .op(Op::infix(power, Right))               // ^ ** (right-associative)
 });
 ```
 
 **Why `LazyLock`?** The Pratt parser configuration is expensive to compute and should be shared across all parsing operations. `LazyLock` allows us to compute it once at runtime and reuse it.
 
 **Precedence Levels**: AWK follows standard mathematical precedence:
-1. Unary operators (`!`, `-`) - highest precedence
-2. Power (`^`, `**`) - right-associative
+1. Power (`^`, `**`) - right-associative
+2. Unary operators (`!`, `-`) - `-2^2` means `-(2^2)`
 3. Multiplicative (`*`, `/`, `%`)
 4. Additive (`+`, `-`)
 5. Pattern matching (`~`, `!~`)
