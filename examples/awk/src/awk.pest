@@ -8,7 +8,9 @@ number = @{ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT*)? }
 string = @{ "\"" ~ (!"\"" ~ ANY)* ~ "\"" }
 
 // Identifiers start with letter or underscore, contain alphanumeric or underscore
-identifier = @{ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
+// Don't let a postfix statement read `print --x` as a decrement of `print`.
+print_keyword = @{ "print" ~ !(ASCII_ALPHANUMERIC | "_") }
+identifier = @{ !print_keyword ~ (ASCII_ALPHA | "_") ~ (ASCII_ALPHANUMERIC | "_")* }
 
 // Field references: $0 (whole record), $1 (first field), $2 (second field), etc.
 // Note: AWK could also support nested references e.g. $$1 which isn't supported here
@@ -25,7 +27,8 @@ regex = @{ "/" ~ (!"/" ~ ANY)* ~ "/" }
 
 // Arithmetic operators
 add = { "+" }
-subtract = { "-" }
+subtract = @{ !decrement ~ "-" }
+negate = @{ !decrement ~ "-" }
 multiply = { "*" }
 divide = { "/" }
 modulo = { "%" }
@@ -68,12 +71,14 @@ atom = _{
     "(" ~ expr ~ ")" 
 }
 
-// Expression structure for Pratt parser
-expr = { atom ~ (infix_op ~ atom)* }
+// Keep prefix operators visible to the Pratt parser.
+prefix_op = _{ logical_not | negate }
+operand = _{ prefix_op* ~ atom }
+expr = { operand ~ (infix_op ~ operand)* }
 
 // All infix operations that the Pratt parser will handle
 infix_op = _{
-    add | subtract | multiply | divide | modulo | power |
+    add | subtract | power | multiply | divide | modulo |
     eq | ne | le | ge | lt | gt | not_match | match_op |
     logical_and | logical_or
 }
@@ -86,7 +91,7 @@ increment_stmt = { (identifier | field_ref) ~ increment }
 decrement_stmt = { (identifier | field_ref) ~ decrement }
 
 // Print statement with optional arguments
-print_stmt = { "print" ~ print_args? }
+print_stmt = { print_keyword ~ print_args? }
 print_args = { expr ~ ("," ~ expr)* }
 
 // Control flow
