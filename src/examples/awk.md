@@ -114,6 +114,7 @@ AWK supports a rich set of operators with specific precedence rules:
 // Arithmetic operators
 add = { "+" }
 subtract = { "-" }
+negate = { "-" }
 multiply = { "*" }
 divide = { "/" }
 modulo = { "%" }
@@ -164,8 +165,10 @@ atom = _{
     "(" ~ expr ~ ")"
 }
 
-// Expression structure for Pratt parser
-expr = { atom ~ (infix_op ~ atom)* }
+// Keep prefix operators visible to the Pratt parser.
+prefix_op = _{ logical_not | negate }
+operand = _{ prefix_op* ~ atom }
+expr = { operand ~ (infix_op ~ operand)* }
 
 // All infix operations that the Pratt parser will handle
 infix_op = _{
@@ -175,7 +178,13 @@ infix_op = _{
 }
 ```
 
-This grammar provides the input format that the Pratt parser expects: atoms separated by operators.
+Each operand can start with zero or more prefix operators, even after an
+infix operator. The silent rules `operand` and `prefix_op` pass the operators
+and atoms directly to the Pratt parser. For example, `5 - -2` produces
+`number`, `subtract`, `negate`, `number`. Although the two minus signs look
+the same, they need distinct rules because the Pratt parser assigns a single
+role to each rule. Likewise, `!!x` produces two `logical_not` pairs before
+the identifier.
 
 ### Statements and Control Flow
 
@@ -501,7 +510,7 @@ static PRATT_PARSER: LazyLock<PrattParser<Rule>) = LazyLock::new(|| {
         .op(Op::infix(multiply, Left) | Op::infix(divide, Left) | Op::infix(modulo, Left))  // * / %
         .op(Op::infix(power, Right))               // ^ ** (right-associative)
         // Highest precedence
-        .op(Op::prefix(logical_not) | Op::prefix(subtract))               // ! - (unary)
+        .op(Op::prefix(logical_not) | Op::prefix(negate))                 // ! - (unary)
 });
 ```
 
@@ -641,7 +650,7 @@ fn parse_expr(pairs: Pairs<Rule>) -> Result<Expr> {
         .map_prefix(|op, rhs| {
             // Handle unary operations
             let un_op = match op.as_rule() {
-                Rule::subtract => UnOp::Neg,
+                Rule::negate => UnOp::Neg,
                 Rule::logical_not => UnOp::Not,
                 _ => return Err(anyhow!("Unexpected prefix op: {:?}", op)),
             };

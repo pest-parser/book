@@ -26,6 +26,7 @@ regex = @{ "/" ~ (!"/" ~ ANY)* ~ "/" }
 // Arithmetic operators
 add = { "+" }
 subtract = { "-" }
+negate = { "-" }
 multiply = { "*" }
 divide = { "/" }
 modulo = { "%" }
@@ -68,8 +69,10 @@ atom = _{
     "(" ~ expr ~ ")" 
 }
 
-// Expression structure for Pratt parser
-expr = { atom ~ (infix_op ~ atom)* }
+// Keep prefix operators visible to the Pratt parser.
+prefix_op = _{ logical_not | negate }
+operand = _{ prefix_op* ~ atom }
+expr = { operand ~ (infix_op ~ operand)* }
 
 // All infix operations that the Pratt parser will handle
 infix_op = _{
